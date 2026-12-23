@@ -245,7 +245,8 @@ namespace
                 std::memcpy(&statusId, raw + 22, sizeof(uint32));
                 std::memcpy(&mapId, raw + 26, sizeof(uint32));
 
-                if (bgTypeId == 32 /* BATTLEGROUND_RB */ && statusId == 2 /* STATUS_WAIT_JOIN */)
+                // 32 = BATTLEGROUND_RB, 2 = STATUS_WAIT_JOIN
+                if (bgTypeId == 32 && statusId == 2)
                 {
 uint32 realBgTypeId = BgTypeIdFromMapId(mapId);
 if (realBgTypeId != 0)
