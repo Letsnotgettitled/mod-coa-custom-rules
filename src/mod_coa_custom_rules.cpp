@@ -210,7 +210,7 @@ namespace
     class CoaCustomRulesServerScript : public ServerScript
     {
     public:
-        CoaCustomRulesServerScript() : ServerScript("CoaCustomRulesServerScript") { }
+        CoaCustomRulesServerScript() : ServerScript("CoaCustomRulesServerScript", { SERVERHOOK_CAN_PACKET_SEND, SERVERHOOK_CAN_PACKET_RECEIVE }) { }
 
         bool CanPacketSend(WorldSession* /*session*/, WorldPacket const& packet) override
         {
@@ -281,7 +281,7 @@ return true;
 class CoaCustomRulesPlayerScript : public PlayerScript
 {
 public:
-CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript") { }
+CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript", { PLAYERHOOK_ON_AFTER_UPDATE }) { }
 void OnPlayerAfterUpdate(Player* player, uint32) override
 {
 if (!player)
