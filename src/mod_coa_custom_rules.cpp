@@ -12,6 +12,7 @@
 
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "DatabaseEnv.h"
 #include "Log.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -60,6 +61,19 @@ namespace
         { 628, 0, 60, 60, 0 },
         { 628, 1, 71, 80, 0 }
     } };
+
+    uint32 BgTypeIdFromMapId(uint32 mapId)
+    {
+        switch (mapId)
+        {
+            case 30:  return 1;  // BATTLEGROUND_AV
+            case 489: return 2;  // BATTLEGROUND_WS
+            case 529: return 3;  // BATTLEGROUND_AB
+            case 566: return 7;  // BATTLEGROUND_EY (Eye of the Storm)
+            case 628: return 30; // BATTLEGROUND_IC (Isle of Conquest)
+            default:  return 0;
+        }
+    }
 
     void* ResolveImportTarget(void* fn)
     {
@@ -151,11 +165,28 @@ namespace
     public:
         CoaCustomRulesWorldScript() : WorldScript("CoaCustomRulesWorldScript") { }
 
+        void OnBeforeConfigLoad(bool reload) override
+        {
+            if (reload)
+                return;
+
+            // Re-enable Eye of the Storm (7), Isle of Conquest (30), and Random Battleground (32)
+            WorldDatabase.DirectExecute("DELETE FROM `disables` WHERE `sourceType` = 3 AND `entry` IN (7, 30, 32)");
+
+            // Align battleground_template MinLvl with our custom CoA PvP brackets
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 50 WHERE `ID` = 1");  // AV: 50-59, 60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10 WHERE `ID` = 2");  // WSG: 10-60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 15 WHERE `ID` = 3");  // AB: 15-60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 30 WHERE `ID` = 7");  // EoTS: 30-60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 60 WHERE `ID` = 30"); // IoC: 60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10 WHERE `ID` = 32"); // Random BG: 10-60
+        }
+
         void OnStartup() override
         {
             bool ok1 = g_hookByLevel.Install(reinterpret_cast<void*>(&GetBattlegroundBracketByLevel), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketByLevel));
             bool ok2 = g_hookById.Install(reinterpret_cast<void*>(&GetBattlegroundBracketById), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketById));
-            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, lfgReveal=pure, zeroDeclineCooldown=pure)", ok1, ok2);
+            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, EoTS/IoC/RandomBG enabled, LFG & BG queue reveal + zero decline penalty)", ok1, ok2);
         }
 
         void OnShutdown() override
@@ -172,6 +203,8 @@ namespace
 
         bool CanPacketSend(WorldSession* /*session*/, WorldPacket const& packet) override
         {
+            // 1. Reveal actual rolled dungeon on LFG proposal popup
+            // SMSG_LFG_PROPOSAL_UPDATE: [0..3] uint32 dungeonEntry, [4] uint8 state, [5..8] uint32 proposalId
             if (packet.GetOpcode() == SMSG_LFG_PROPOSAL_UPDATE && packet.size() >= 9)
             {
                 uint8_t const* raw = packet.contents();
@@ -189,6 +222,28 @@ namespace
                     }
                 }
             }
+            // 2. Reveal actual rolled Battleground when Random Battleground pops (STATUS_WAIT_JOIN = 2)
+            // SMSG_BATTLEFIELD_STATUS: [6..9] uint32 bgTypeId, [22..25] uint32 statusId, [26..29] uint32 mapId
+            else if (packet.GetOpcode() == SMSG_BATTLEFIELD_STATUS && packet.size() >= 30)
+            {
+                uint8_t const* raw = packet.contents();
+                uint32 bgTypeId = 0;
+                uint32 statusId = 0;
+                uint32 mapId = 0;
+                std::memcpy(&bgTypeId, raw + 6, sizeof(uint32));
+                std::memcpy(&statusId, raw + 22, sizeof(uint32));
+                std::memcpy(&mapId, raw + 26, sizeof(uint32));
+
+                if (bgTypeId == 32 /* BATTLEGROUND_RB */ && statusId == 2 /* STATUS_WAIT_JOIN */)
+                {
+                    uint32 realBgTypeId = BgTypeIdFromMapId(mapId);
+                    if (realBgTypeId != 0)
+                    {
+                        auto* mutableData = const_cast<uint8_t*>(raw);
+                        std::memcpy(mutableData + 6, &realBgTypeId, sizeof(uint32));
+                    }
+                }
+            }
             return true;
         }
     };
@@ -200,15 +255,17 @@ namespace
 
         void OnPlayerAfterUpdate(Player* player, uint32 /*p_time*/) override
         {
-            if (player && player->HasAura(71328))
-                player->RemoveAurasDueToSpell(71328);
-        }
-    };
+if (!player)
+return;
+// Remove LFG Random Dungeon Cooldown (71328) immediately on decline
+if (player->HasAura(71328))
+player->RemoveAurasDueToSpell(71328);
 }
-
+};
+}
 void Addmod_coa_custom_rulesScripts()
 {
-    new CoaCustomRulesWorldScript();
-    new CoaCustomRulesServerScript();
-    new CoaCustomRulesPlayerScript();
+new CoaCustomRulesWorldScript();
+new CoaCustomRulesServerScript();
+new CoaCustomRulesPlayerScript();
 }
