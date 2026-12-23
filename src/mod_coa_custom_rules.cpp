@@ -1,7 +1,14 @@
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <Windows.h>
 #include <array>
 #include <cstring>
+
+// Expose LFGMgr::ProposalsStore cleanly before any header includes LFGMgr.h
+#define private public
+#include "LFGMgr.h"
+#undef private
 
 #include "DBCStores.h"
 #include "DBCStructure.h"
@@ -11,14 +18,8 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
-// Access LFGMgr::ProposalsStore cleanly without runtime function detours
-#define private public
-#include "LFGMgr.h"
-#undef private
-
 namespace
 {
-    // 19 custom CoA PvP brackets (level <= 60) + standard fallback entries for arenas & 61-80
     static const std::array<PvPDifficultyEntry, 32> sCustomCoABattlegroundBrackets =
     { {
         // Warsong Gulch (Map 489): 10-19, 20-29, 30-39, 40-49, 50-59, 60
@@ -83,7 +84,6 @@ namespace
         return p;
     }
 
-    // Pure entry-point redirect (never allocates or executes stolen RIP-relative prologue bytes)
     struct EntryRedirect
     {
         uint8_t* target = nullptr;
@@ -172,7 +172,6 @@ namespace
 
         bool CanPacketSend(WorldSession* /*session*/, WorldPacket const& packet) override
         {
-            // SMSG_LFG_PROPOSAL_UPDATE layout: [0..3] uint32 dungeonEntry, [4] uint8 state, [5..8] uint32 proposalId
             if (packet.GetOpcode() == SMSG_LFG_PROPOSAL_UPDATE && packet.size() >= 9)
             {
                 uint8_t const* raw = packet.contents();
