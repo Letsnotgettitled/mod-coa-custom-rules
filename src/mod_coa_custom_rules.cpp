@@ -6,6 +6,7 @@
 #include <cstring>
 
 // Expose LFGMgr::ProposalsStore & BattlegroundMgr::LoadBattlegroundTemplates cleanly
+#include "Log.h"
 #define private public
 #include "LFGMgr.h"
 #include "BattlegroundMgr.h"
