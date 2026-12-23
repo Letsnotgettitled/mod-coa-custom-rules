@@ -3,7 +3,6 @@
 #include <array>
 #include <cstring>
 
-#include "CoaPluginApi.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "LFGMgr.h"
@@ -71,10 +70,9 @@ namespace
         uint8_t* target = nullptr;
         uint8_t* stub = nullptr;
         uint8_t saved[16] = {};
-        size_t stolen = 14;
+        size_t stolen = 15;
         bool active = false;
 
-        // Steal 14+ bytes cleanly on x64 prologue (push rbx / sub rsp, imm8 / mov ...) and append jump back
         bool Install(void* fnOrThunk, void* hookFn, size_t stealLen = 15)
         {
             if (!fnOrThunk || !hookFn || active)
@@ -89,7 +87,6 @@ namespace
 
             std::memcpy(saved, target, stolen);
             std::memcpy(stub, target, stolen);
-            // Jump back from stub + stolen -> target + stolen
             stub[stolen + 0] = 0xFF;
             stub[stolen + 1] = 0x25;
             std::memset(stub + stolen + 2, 0x00, 4);
@@ -166,6 +163,28 @@ namespace
         g_rolledDungeonEntry = 0;
     }
 
+    class CoaCustomRulesWorldScript : public WorldScript
+    {
+    public:
+        CoaCustomRulesWorldScript() : WorldScript("CoaCustomRulesWorldScript") { }
+
+        void OnStartup() override
+        {
+            bool ok1 = g_trampByLevel.Install(reinterpret_cast<void*>(&GetBattlegroundBracketByLevel), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketByLevel), 15);
+            bool ok2 = g_trampById.Install(reinterpret_cast<void*>(&GetBattlegroundBracketById), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketById), 15);
+            auto fn = &WorldSession::SendLfgUpdateProposal;
+            bool ok3 = g_trampProposal.Install(*reinterpret_cast<void**>(&fn), reinterpret_cast<void*>(&Hook_SendLfgUpdateProposal), 15);
+            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, lfgReveal={})", ok1, ok2, ok3);
+        }
+
+        void OnShutdown() override
+        {
+            g_trampProposal.Remove();
+            g_trampById.Remove();
+            g_trampByLevel.Remove();
+        }
+    };
+
     class CoaCustomRulesServerScript : public ServerScript
     {
     public:
@@ -193,33 +212,11 @@ namespace
                 player->RemoveAurasDueToSpell(71328);
         }
     };
-
-    bool PluginRegisterScripts()
-    {
-        new CoaCustomRulesServerScript();
-        new CoaCustomRulesPlayerScript();
-        return true;
-    }
-
-    bool PluginStartup()
-    {
-        bool ok1 = g_trampByLevel.Install(reinterpret_cast<void*>(&GetBattlegroundBracketByLevel), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketByLevel), 15);
-        bool ok2 = g_trampById.Install(reinterpret_cast<void*>(&GetBattlegroundBracketById), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketById), 15);
-        auto fn = &WorldSession::SendLfgUpdateProposal;
-        bool ok3 = g_trampProposal.Install(*reinterpret_cast<void**>(&fn), reinterpret_cast<void*>(&Hook_SendLfgUpdateProposal), 15);
-        LOG_INFO("server.loading", "coa-custom-rules: Active (brackets={}/{}, lfgReveal={})", ok1, ok2, ok3);
-        return true;
-    }
-
-    void PluginStopping()
-    {
-        g_trampProposal.Remove();
-        g_trampById.Remove();
-        g_trampByLevel.Remove();
-    }
-
-    bool PluginDrain() { return true; }
-    void PluginFinalize() { }
 }
 
-COA_PLUGIN_DEFINE("coa-custom-rules", "1.0.0", PluginRegisterScripts, PluginStartup, PluginStopping, PluginDrain, PluginFinalize)
+void Addmod_coa_custom_rulesScripts()
+{
+    new CoaCustomRulesWorldScript();
+    new CoaCustomRulesServerScript();
+    new CoaCustomRulesPlayerScript();
+}
