@@ -276,7 +276,7 @@ if (bgTypeId == BATTLEGROUND_RB)
 {
 if (BattlegroundTemplate const* tmpl = sBattlegroundMgr->GetBattlegroundTemplateByMapId(mapId))
 {
-uint32 realBgTypeId = static_cast(tmpl->Id);
+uint32 realBgTypeId = static_cast<uint32>(tmpl->Id);
 if (realBgTypeId != 0 && realBgTypeId != BATTLEGROUND_RB)
 {
 auto* mutableData = const_cast<uint8_t*>(packet.contents());
