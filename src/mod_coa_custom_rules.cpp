@@ -21,8 +21,16 @@
 
 namespace
 {
-    static const std::array<PvPDifficultyEntry, 30> sCustomCoABattlegroundBrackets =
+    // Strictly 1-60 brackets only (nothing above level 60)
+    static const std::array<PvPDifficultyEntry, 24> sCustomCoABattlegroundBrackets =
     { {
+        // Random Battleground (Map 0): 10-19, 20-29, 30-39, 40-49, 50-59, 60
+        { 0, 0, 10, 19, 0 },
+        { 0, 1, 20, 29, 0 },
+        { 0, 2, 30, 39, 0 },
+        { 0, 3, 40, 49, 0 },
+        { 0, 4, 50, 59, 0 },
+        { 0, 5, 60, 60, 0 },
         // Warsong Gulch (Map 489): 10-19, 20-29, 30-39, 40-49, 50-59, 60
         { 489, 0, 10, 19, 0 },
         { 489, 1, 20, 29, 0 },
@@ -30,9 +38,6 @@ namespace
         { 489, 3, 40, 49, 0 },
         { 489, 4, 50, 59, 0 },
         { 489, 5, 60, 60, 0 },
-        { 489, 6, 61, 69, 0 },
-        { 489, 7, 70, 79, 0 },
-        { 489, 8, 80, 80, 0 },
         // Arathi Basin (Map 529): 15-19, 20-29, 30-39, 40-49, 50-59, 60
         { 529, 0, 15, 19, 0 },
         { 529, 1, 20, 29, 0 },
@@ -40,23 +45,14 @@ namespace
         { 529, 3, 40, 49, 0 },
         { 529, 4, 50, 59, 0 },
         { 529, 5, 60, 60, 0 },
-        { 529, 6, 61, 69, 0 },
-        { 529, 7, 70, 79, 0 },
-        { 529, 8, 80, 80, 0 },
         // Eye of the Storm (Map 566): 30-39, 40-49, 50-59, 60
         { 566, 0, 30, 39, 0 },
         { 566, 1, 40, 49, 0 },
         { 566, 2, 50, 59, 0 },
         { 566, 3, 60, 60, 0 },
-        { 566, 4, 61, 69, 0 },
-        { 566, 5, 70, 79, 0 },
-        { 566, 6, 80, 80, 0 },
         // Alterac Valley (Map 30): 50-59, 60
         { 30, 1, 50, 59, 0 },
-        { 30, 2, 60, 60, 0 },
-        { 30, 3, 61, 70, 0 },
-        { 30, 4, 71, 79, 0 },
-        { 30, 5, 80, 80, 0 }
+        { 30, 2, 60, 60, 0 }
     } };
 
     uint32 BgTypeIdFromMapId(uint32 mapId)
@@ -170,19 +166,19 @@ namespace
             WorldDatabase.DirectExecute("DELETE FROM `disables` WHERE `sourceType` = 3 AND `entry` IN (7, 32)");
             WorldDatabase.DirectExecute("REPLACE INTO `disables` (`sourceType`, `entry`, `flags`, `params_0`, `params_1`, `comment`) VALUES (3, 30, 0, '', '', 'Disable Isle of Conquest')");
 
-            // Align battleground_template MinLvl with our custom CoA PvP brackets
-            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 50 WHERE `ID` = 1");  // AV: 50-59, 60
-            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10 WHERE `ID` = 2");  // WSG: 10-60
-            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 15 WHERE `ID` = 3");  // AB: 15-60
-            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 30 WHERE `ID` = 7");  // EoTS: 30-60
-            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10 WHERE `ID` = 32"); // Random BG: 10-60
+            // Align battleground_template MinLvl & MaxLvl strictly to 1-60 brackets
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 50, `MaxLvl` = 60 WHERE `ID` = 1");  // AV: 50-59, 60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10, `MaxLvl` = 60 WHERE `ID` = 2");  // WSG: 10-60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 15, `MaxLvl` = 60 WHERE `ID` = 3");  // AB: 15-60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 30, `MaxLvl` = 60 WHERE `ID` = 7");  // EoTS: 30-60
+            WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10, `MaxLvl` = 60 WHERE `ID` = 32"); // Random BG: 10-60
         }
 
         void OnStartup() override
         {
             bool ok1 = g_hookByLevel.Install(reinterpret_cast<void*>(&GetBattlegroundBracketByLevel), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketByLevel));
             bool ok2 = g_hookById.Install(reinterpret_cast<void*>(&GetBattlegroundBracketById), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketById));
-            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, EoTS/RandomBG enabled, IoC disabled, LFG & BG queue reveal + zero decline penalty)", ok1, ok2);
+            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (1-60 brackets={}/{}, EoTS/RandomBG enabled, IoC disabled, LFG & BG reveal + zero decline penalty)", ok1, ok2);
         }
 
         void OnShutdown() override
