@@ -56,18 +56,6 @@ namespace
         { 30, 2, 60, 60, 0 }
     } };
 
-    uint32 BgTypeIdFromMapId(uint32 mapId)
-    {
-        switch (mapId)
-        {
-            case 30:  return 1;
-            case 489: return 2;
-            case 529: return 3;
-            case 566: return 7;
-            default:  return 0;
-        }
-    }
-
     void RemoveGroupFromAllBgQueues(Player* leaderOrPlayer)
     {
         if (!leaderOrPlayer)
@@ -274,20 +262,22 @@ namespace
                 uint8 minLvl = 0;
                 uint8 maxLvl = 0;
                 uint32 clientInstId = 0;
-uint8 isRated = 0;
-uint32 statusId = 0;
-uint32 mapId = 0;
-copy >> queueSlot >> arenaType >> isArena;
-size_t bgTypeOffset = copy.rpos();
+                uint8 isRated = 0;
+                uint32 statusId = 0;
+                uint32 mapId = 0;
+
+                copy >> queueSlot >> arenaType >> isArena;
+                size_t bgTypeOffset = copy.rpos();
 copy >> bgTypeId >> unk >> minLvl >> maxLvl >> clientInstId >> isRated >> statusId;
 if (statusId == STATUS_WAIT_JOIN && copy.rpos() + 4 <= copy.size())
 {
 copy >> mapId;
-LOG_INFO("server.loading", "mod-coa-custom-rules: BG_STATUS size={} bgTypeId={} statusId={} mapId={}", packet.size(), bgTypeId, statusId, mapId);
 if (bgTypeId == BATTLEGROUND_RB)
 {
-uint32 realBgTypeId = BgTypeIdFromMapId(mapId);
-if (realBgTypeId != 0)
+if (BattlegroundTemplate const* tmpl = sBattlegroundMgr->GetBattlegroundTemplateByMapId(mapId))
+{
+uint32 realBgTypeId = static_cast(tmpl->Id);
+if (realBgTypeId != 0 && realBgTypeId != BATTLEGROUND_RB)
 {
 auto* mutableData = const_cast<uint8_t*>(packet.contents());
 std::memcpy(mutableData + bgTypeOffset, &realBgTypeId, sizeof(uint32));
@@ -295,25 +285,28 @@ std::memcpy(mutableData + bgTypeOffset, &realBgTypeId, sizeof(uint32));
 }
 }
 }
+}
 return true;
 }
-bool CanPacketReceive(WorldSession* session, WorldPacket& packet) override
+bool CanPacketReceive(WorldSession* session, WorldPacket const& packet) override
 {
 if (packet.GetOpcode() == CMSG_BATTLEFIELD_PORT && packet.size() >= 9 && session && session->GetPlayer())
 {
 Player* player = session->GetPlayer();
 uint8_t* raw = const_cast<uint8_t*>(packet.contents());
 uint8 action = *(raw + 8);
+// Leaving queue (action == 0): remove player AND entire group/bots from ALL battleground queues cleanly
 if (action == 0)
 {
 RemoveGroupFromAllBgQueues(player);
 return false;
 }
+// Accepting queue (action == 1): translate revealed bgTypeId back to BATTLEGROUND_RB (32) if queued via Random BG
 if (player->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_RB))
 {
 uint32 bgTypeId = 0;
 std::memcpy(&bgTypeId, raw + 2, sizeof(uint32));
-if (bgTypeId == 1 || bgTypeId == 2 || bgTypeId == 3 || bgTypeId == 7)
+if (bgTypeId != BATTLEGROUND_RB)
 {
 uint32 rbId = BATTLEGROUND_RB;
 std::memcpy(raw + 2, &rbId, sizeof(uint32));
