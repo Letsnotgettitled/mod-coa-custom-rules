@@ -5,14 +5,17 @@
 #include <array>
 #include <cstring>
 
-// Expose LFGMgr::ProposalsStore cleanly before any header includes LFGMgr.h
+// Expose LFGMgr::ProposalsStore & BattlegroundMgr::LoadBattlegroundTemplates cleanly
 #define private public
 #include "LFGMgr.h"
+#include "BattlegroundMgr.h"
 #undef private
 
+#include "Battleground.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "DatabaseEnv.h"
+#include "DisableMgr.h"
 #include "Log.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -178,7 +181,25 @@ namespace
         {
             bool ok1 = g_hookByLevel.Install(reinterpret_cast<void*>(&GetBattlegroundBracketByLevel), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketByLevel));
             bool ok2 = g_hookById.Install(reinterpret_cast<void*>(&GetBattlegroundBracketById), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketById));
-            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (1-60 brackets={}/{}, EoTS/RandomBG enabled, IoC disabled, LFG & BG reveal + zero decline penalty)", ok1, ok2);
+
+            // Reload disables & battleground templates now that our DB updates and 1-60 bracket hooks are active
+            sDisableMgr->LoadDisables();
+            sBattlegroundMgr->LoadBattlegroundTemplates();
+
+            auto syncRange = [](BattlegroundTypeId id, uint32 minLvl, uint32 maxLvl)
+            {
+                if (Battleground* bg = sBattlegroundMgr->GetBattlegroundTemplate(id))
+                    bg->SetLevelRange(minLvl, maxLvl);
+            };
+            syncRange(BATTLEGROUND_AV, 50, 60);
+            syncRange(BATTLEGROUND_WS, 10, 60);
+            syncRange(BATTLEGROUND_AB, 15, 60);
+            syncRange(BATTLEGROUND_EY, 30, 60);
+            syncRange(BATTLEGROUND_RB, 10, 60);
+
+            bool hasRB = (sBattlegroundMgr->GetBattlegroundTemplate(BATTLEGROUND_RB) != nullptr);
+            bool hasEY = (sBattlegroundMgr->GetBattlegroundTemplate(BATTLEGROUND_EY) != nullptr);
+            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, RB={}, EoTS={}, IoC=disabled)", ok1, ok2, hasRB, hasEY);
         }
 
         void OnShutdown() override
@@ -226,38 +247,34 @@ namespace
 
                 if (bgTypeId == 32 /* BATTLEGROUND_RB */ && statusId == 2 /* STATUS_WAIT_JOIN */)
                 {
-                    uint32 realBgTypeId = BgTypeIdFromMapId(mapId);
-                    if (realBgTypeId != 0)
-                    {
-                        auto* mutableData = const_cast<uint8_t*>(raw);
-                        std::memcpy(mutableData + 6, &realBgTypeId, sizeof(uint32));
-                    }
-                }
-            }
-            return true;
-        }
-    };
-
-    class CoaCustomRulesPlayerScript : public PlayerScript
-    {
-    public:
-        CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript") { }
-
-        void OnPlayerAfterUpdate(Player* player, uint32 /*p_time*/) override
-        {
-            if (!player)
-                return;
-
-            // Remove LFG Random Dungeon Cooldown (71328) immediately on decline
-            if (player->HasAura(71328))
-                player->RemoveAurasDueToSpell(71328);
-        }
-    };
+uint32 realBgTypeId = BgTypeIdFromMapId(mapId);
+if (realBgTypeId != 0)
+{
+auto* mutableData = const_cast<uint8_t*>(raw);
+std::memcpy(mutableData + 6, &realBgTypeId, sizeof(uint32));
 }
-
+}
+}
+return true;
+}
+};
+class CoaCustomRulesPlayerScript : public PlayerScript
+{
+public:
+CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript") { }
+void OnPlayerAfterUpdate(Player* player, uint32 /p_time/) override
+{
+if (!player)
+return;
+// Remove LFG Random Dungeon Cooldown (71328) immediately on decline
+if (player->HasAura(71328))
+player->RemoveAurasDueToSpell(71328);
+}
+};
+}
 void Addmod_coa_custom_rulesScripts()
 {
-    new CoaCustomRulesWorldScript();
+new CoaCustomRulesWorldScript();
 new CoaCustomRulesServerScript();
 new CoaCustomRulesPlayerScript();
 }
