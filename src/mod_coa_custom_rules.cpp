@@ -262,7 +262,7 @@ class CoaCustomRulesPlayerScript : public PlayerScript
 {
 public:
 CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript") { }
-void OnPlayerAfterUpdate(Player* player, uint32 /p_time/) override
+void OnPlayerAfterUpdate(Player* player, uint32 /*p_time*/) override
 {
 if (!player)
 return;
