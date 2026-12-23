@@ -5,8 +5,9 @@
 #include <array>
 #include <cstring>
 
-// Expose LFGMgr::ProposalsStore & BattlegroundMgr::LoadBattlegroundTemplates cleanly
 #include "Log.h"
+
+// Expose LFGMgr::ProposalsStore & BattlegroundMgr::LoadBattlegroundTemplates cleanly
 #define private public
 #include "LFGMgr.h"
 #include "BattlegroundMgr.h"
@@ -17,7 +18,6 @@
 #include "DBCStructure.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
-#include "Log.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
@@ -183,7 +183,6 @@ namespace
             bool ok1 = g_hookByLevel.Install(reinterpret_cast<void*>(&GetBattlegroundBracketByLevel), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketByLevel));
             bool ok2 = g_hookById.Install(reinterpret_cast<void*>(&GetBattlegroundBracketById), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketById));
 
-            // Reload disables & battleground templates now that our DB updates and 1-60 bracket hooks are active
             sDisableMgr->LoadDisables();
             sBattlegroundMgr->LoadBattlegroundTemplates();
 
@@ -198,9 +197,7 @@ namespace
             syncRange(BATTLEGROUND_EY, 30, 60);
             syncRange(BATTLEGROUND_RB, 10, 60);
 
-            bool hasRB = (sBattlegroundMgr->GetBattlegroundTemplate(BATTLEGROUND_RB) != nullptr);
-            bool hasEY = (sBattlegroundMgr->GetBattlegroundTemplate(BATTLEGROUND_EY) != nullptr);
-            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, RB={}, EoTS={}, IoC=disabled)", ok1, ok2, hasRB, hasEY);
+            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, 1-60 only, EoTS/RB enabled, IoC disabled)", ok1, ok2);
         }
 
         void OnShutdown() override
@@ -235,24 +232,46 @@ namespace
                     }
                 }
             }
-            // 2. Reveal actual rolled Battleground when Random Battleground pops (STATUS_WAIT_JOIN = 2)
-            else if (packet.GetOpcode() == SMSG_BATTLEFIELD_STATUS && packet.size() >= 30)
+            // 2. Reveal actual rolled Battleground when Random Battleground pops
+            // SMSG_BATTLEFIELD_STATUS exact offsets: [6..9] uint32 bgTypeId, [19..22] uint32 statusId, [23..26] uint32 mapId
+            else if (packet.GetOpcode() == SMSG_BATTLEFIELD_STATUS && packet.size() >= 27)
             {
                 uint8_t const* raw = packet.contents();
                 uint32 bgTypeId = 0;
                 uint32 statusId = 0;
                 uint32 mapId = 0;
                 std::memcpy(&bgTypeId, raw + 6, sizeof(uint32));
-                std::memcpy(&statusId, raw + 22, sizeof(uint32));
-                std::memcpy(&mapId, raw + 26, sizeof(uint32));
+                std::memcpy(&statusId, raw + 19, sizeof(uint32));
+                std::memcpy(&mapId, raw + 23, sizeof(uint32));
 
-                // 32 = BATTLEGROUND_RB, 2 = STATUS_WAIT_JOIN
-                if (bgTypeId == 32 && statusId == 2) {
-uint32 realBgTypeId = BgTypeIdFromMapId(mapId);
-if (realBgTypeId != 0)
-{
-auto* mutableData = const_cast<uint8_t*>(raw);
+                if (bgTypeId == 32 && statusId == 2)
+                {
+                    uint32 realBgTypeId = BgTypeIdFromMapId(mapId);
+                    if (realBgTypeId != 0)
+                    {
+                        auto* mutableData = const_cast<uint8_t*>(raw);
 std::memcpy(mutableData + 6, &realBgTypeId, sizeof(uint32));
+}
+}
+}
+return true;
+}
+bool CanPacketReceive(WorldSession* session, WorldPacket& packet) override
+{
+// Translate revealed bgTypeId back to BATTLEGROUND_RB (32) on Enter Battle / Leave Queue so player stays in Random BG pool
+// CMSG_BATTLEFIELD_PORT layout: [0] uint8 arenaType, [1] uint8 unk2, [2..5] uint32 bgTypeId, [6..7] uint16 unk, [8] uint8 action
+if (packet.GetOpcode() == CMSG_BATTLEFIELD_PORT && packet.size() >= 9 && session && session->GetPlayer())
+{
+Player* player = session->GetPlayer();
+if (player->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_RB))
+{
+uint8_t* raw = const_cast<uint8_t*>(packet.contents());
+uint32 bgTypeId = 0;
+std::memcpy(&bgTypeId, raw + 2, sizeof(uint32));
+if (bgTypeId == 1 || bgTypeId == 2 || bgTypeId == 3 || bgTypeId == 7)
+{
+uint32 rbId = 32;
+std::memcpy(raw + 2, &rbId, sizeof(uint32));
 }
 }
 }
@@ -263,7 +282,7 @@ class CoaCustomRulesPlayerScript : public PlayerScript
 {
 public:
 CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript") { }
-void OnPlayerAfterUpdate(Player* player, uint32 /*p_time*/) override
+void OnPlayerAfterUpdate(Player* player, uint32 /p_time/) override
 {
 if (!player)
 return;
