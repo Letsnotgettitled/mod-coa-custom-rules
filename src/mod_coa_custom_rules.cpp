@@ -532,22 +532,36 @@ return true;
 }
 };
 class CoaCustomRulesPlayerScript : public PlayerScript
-{
-public:
-CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript", { PLAYERHOOK_ON_AFTER_UPDATE }) { }
-void OnPlayerAfterUpdate(Player* player, uint32) override
-{
-if (!player)
-return;
-if (player->HasAura(71328))
-player->RemoveAurasDueToSpell(71328);
+    {
+    public:
+        CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript", { PLAYERHOOK_ON_AFTER_UPDATE }) { }
+
+        void OnPlayerAfterUpdate(Player* player, uint32) override
+        {
+            if (!player)
+                return;
+
+            if (player->HasAura(71328))
+                player->RemoveAurasDueToSpell(71328);
+
+            // Cap Battleground Deserter (26013) to 5 minutes (300,000 ms) instead of 15 minutes
+            if (Aura* deserter = player->GetAura(26013))
+            {
+                if (deserter->GetDuration() > 300000)
+                {
+                    deserter->SetMaxDuration(300000);
+                    deserter->SetDuration(300000);
+                    deserter->SetNeedClientUpdateForTargets();
+                }
+            }
+        }
+    };
 }
-};
-}
+
 void Addmod_coa_custom_rulesScripts()
 {
-new npc_grand_battlemaster();
-new CoaCustomRulesWorldScript();
-new CoaCustomRulesServerScript();
-new CoaCustomRulesPlayerScript();
+    new npc_grand_battlemaster();
+    new CoaCustomRulesWorldScript();
+    new CoaCustomRulesServerScript();
+    new CoaCustomRulesPlayerScript();
 }
