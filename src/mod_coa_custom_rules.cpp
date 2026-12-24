@@ -4,6 +4,7 @@
 #include <Windows.h>
 #include <array>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 #include "Log.h"
@@ -15,10 +16,12 @@
 
 #include "Battleground.h"
 #include "BattlegroundQueue.h"
+#include "Chat.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
+#include "GameTime.h"
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -28,35 +31,44 @@
 
 namespace
 {
+    // Strictly 1-60 brackets only (nothing above level 60)
     static const std::array<PvPDifficultyEntry, 24> sCustomCoABattlegroundBrackets =
     { {
+        // Random Battleground (Map 0): 10-19, 20-29, 30-39, 40-49, 50-59, 60
         { 0, 0, 10, 19, 0 },
         { 0, 1, 20, 29, 0 },
         { 0, 2, 30, 39, 0 },
         { 0, 3, 40, 49, 0 },
         { 0, 4, 50, 59, 0 },
         { 0, 5, 60, 60, 0 },
+        // Warsong Gulch (Map 489): 10-19, 20-29, 30-39, 40-49, 50-59, 60
         { 489, 0, 10, 19, 0 },
         { 489, 1, 20, 29, 0 },
         { 489, 2, 30, 39, 0 },
         { 489, 3, 40, 49, 0 },
         { 489, 4, 50, 59, 0 },
         { 489, 5, 60, 60, 0 },
+        // Arathi Basin (Map 529): 15-19, 20-29, 30-39, 40-49, 50-59, 60
         { 529, 0, 15, 19, 0 },
         { 529, 1, 20, 29, 0 },
         { 529, 2, 30, 39, 0 },
         { 529, 3, 40, 49, 0 },
         { 529, 4, 50, 59, 0 },
         { 529, 5, 60, 60, 0 },
+        // Eye of the Storm (Map 566): 30-39, 40-49, 50-59, 60
         { 566, 0, 30, 39, 0 },
         { 566, 1, 40, 49, 0 },
         { 566, 2, 50, 59, 0 },
         { 566, 3, 60, 60, 0 },
+        // Alterac Valley (Map 30): 50-59, 60
         { 30, 1, 50, 59, 0 },
         { 30, 2, 60, 60, 0 }
     } };
 
-    void RemoveGroupFromAllBgQueues(Player* leaderOrPlayer)
+    std::unordered_map<uint32, time_t> g_bgRequeueUnlockTime;
+    constexpr time_t BG_DECLINE_COOLDOWN_SEC = 20;
+
+    void RemoveGroupFromAllBgQueuesAndCloseEmptyBg(Player* leaderOrPlayer)
     {
         if (!leaderOrPlayer)
             return;
@@ -73,6 +85,8 @@ namespace
             members.push_back(leaderOrPlayer);
         }
 
+        // Collect any invited waiting BG instances before removing players so empty ones can be closed
+        std::vector<std::pair<uint32, BattlegroundTypeId>> invitedBgs;
         for (Player* member : members)
         {
             for (uint8 slot = 0; slot < PLAYER_MAX_BATTLEGROUND_QUEUES; ++slot)
@@ -82,6 +96,10 @@ namespace
                     continue;
 
                 BattlegroundQueue& bgQueue = sBattlegroundMgr->GetBattlegroundQueue(qType);
+                GroupQueueInfo ginfo;
+                if (bgQueue.GetPlayerGroupInfoData(member->GetGUID(), &ginfo) && ginfo.IsInvitedToBGInstanceGUID)
+                    invitedBgs.emplace_back(ginfo.IsInvitedToBGInstanceGUID, ginfo.BgTypeId);
+
                 bgQueue.RemovePlayer(member->GetGUID(), true);
                 member->RemoveBattlegroundQueueId(qType);
 
@@ -90,6 +108,18 @@ namespace
                 member->SendDirectMessage(&data);
             }
         }
+
+        // Close any waiting BG instance that still has zero active players inside so it does not re-pop
+        for (auto const& pair : invitedBgs)
+        {
+            if (Battleground* bg = sBattlegroundMgr->GetBattleground(pair.first, pair.second))
+            {
+                if (bg->GetStatus() == STATUS_WAIT_JOIN && bg->GetPlayers().empty())
+                    bg->EndBattleground(TEAM_NEUTRAL);
+            }
+        }
+
+        g_bgRequeueUnlockTime[leaderOrPlayer->GetGUID().GetCounter()] = GameTime::GetGameTime().count() + BG_DECLINE_COOLDOWN_SEC;
     }
 
     void* ResolveImportTarget(void* fn)
@@ -187,9 +217,11 @@ namespace
             if (reload)
                 return;
 
+            // Enable Eye of the Storm (7) and Random Battleground (32), while keeping Isle of Conquest (30) disabled
             WorldDatabase.DirectExecute("DELETE FROM `disables` WHERE `sourceType` = 3 AND `entry` IN (7, 32)");
             WorldDatabase.DirectExecute("REPLACE INTO `disables` (`sourceType`, `entry`, `flags`, `params_0`, `params_1`, `comment`) VALUES (3, 30, 0, '', '', 'Disable Isle of Conquest')");
 
+            // Align battleground_template MinLvl & MaxLvl strictly to 1-60 brackets
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 50, `MaxLvl` = 60 WHERE `ID` = 1");
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10, `MaxLvl` = 60 WHERE `ID` = 2");
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 15, `MaxLvl` = 60 WHERE `ID` = 3");
@@ -229,54 +261,14 @@ namespace
     class CoaCustomRulesServerScript : public ServerScript
     {
     public:
-        CoaCustomRulesServerScript() : ServerScript("CoaCustomRulesServerScript", { SERVERHOOK_CAN_PACKET_SEND, SERVERHOOK_CAN_PACKET_RECEIVE }) { }
-
-        bool CanPacketSend(WorldSession* /*session*/, WorldPacket const& packet) override
-        {
-            if (packet.GetOpcode() == SMSG_LFG_PROPOSAL_UPDATE && packet.size() >= 9)
-            {
-                uint8_t const* raw = packet.contents();
-                uint32 proposalId = 0;
-                std::memcpy(&proposalId, raw + 5, sizeof(uint32));
-
-                auto it = sLFGMgr->ProposalsStore.find(proposalId);
-                if (it != sLFGMgr->ProposalsStore.end() && it->second.dungeonId != 0)
-                {
-                    uint32 realEntry = sLFGMgr->GetLFGDungeonEntry(it->second.dungeonId);
-                    if (realEntry != 0)
-                    {
-                        auto* mutableData = const_cast<uint8_t*>(raw);
-                        std::memcpy(mutableData, &realEntry, sizeof(uint32));
-                    }
-                }
-            }
-            else if (packet.GetOpcode() == SMSG_BATTLEFIELD_STATUS && packet.size() >= 27)
-            {
-                WorldPacket copy(packet);
-                copy.rpos(0);
-                uint32 queueSlot = 0;
-                uint8 arenaType = 0;
-                uint8 isArena = 0;
-                uint32 bgTypeId = 0;
-                uint16 unk = 0;
-                uint8 minLvl = 0;
-                uint8 maxLvl = 0;
-                uint32 clientInstId = 0;
-                uint8 isRated = 0;
-                uint32 statusId = 0;
-                uint32 mapId = 0;
-
-                copy >> queueSlot >> arenaType >> isArena;
-                size_t bgTypeOffset = copy.rpos();
-copy >> bgTypeId >> unk >> minLvl >> maxLvl >> clientInstId >> isRated >> statusId;
-if (statusId == STATUS_WAIT_JOIN && copy.rpos() + 4 <= copy.size())
+copy.size())
 {
 copy >> mapId;
 if (bgTypeId == BATTLEGROUND_RB)
 {
 if (BattlegroundTemplate const* tmpl = sBattlegroundMgr->GetBattlegroundTemplateByMapId(mapId))
 {
-uint32 realBgTypeId = static_cast<uint32>(tmpl->Id);
+uint32 realBgTypeId = uint32(tmpl->Id);
 if (realBgTypeId != 0 && realBgTypeId != BATTLEGROUND_RB)
 {
 auto* mutableData = const_cast<uint8_t*>(packet.contents());
@@ -290,27 +282,51 @@ return true;
 }
 bool CanPacketReceive(WorldSession* session, WorldPacket const& packet) override
 {
-if (packet.GetOpcode() == CMSG_BATTLEFIELD_PORT && packet.size() >= 9 && session && session->GetPlayer())
-{
+if (!session || !session->GetPlayer())
+return true;
 Player* player = session->GetPlayer();
-uint8_t* raw = const_cast<uint8_t*>(packet.contents());
-uint8 action = *(raw + 8);
-// Leaving queue (action == 0): remove player AND entire group/bots from ALL battleground queues cleanly
-if (action == 0)
+// Enforce 20-second cooldown after declining a BG queue pop so bots/server aren't spammed
+if (packet.GetOpcode() == CMSG_BATTLEMASTER_JOIN)
 {
-RemoveGroupFromAllBgQueues(player);
+auto it = g_bgRequeueUnlockTime.find(player->GetGUID().GetCounter());
+if (it != g_bgRequeueUnlockTime.end())
+{
+time_t now = GameTime::GetGameTime().count();
+if (now < it->second)
+{
+ChatHandler(session).PSendSysMessage("Please wait {} seconds before re-queueing for a battleground.", uint32(it->second - now));
 return false;
 }
-// Accepting queue (action == 1): translate revealed bgTypeId back to BATTLEGROUND_RB (32) if queued via Random BG
-if (player->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_RB))
-{
-uint32 bgTypeId = 0;
-std::memcpy(&bgTypeId, raw + 2, sizeof(uint32));
-if (bgTypeId != BATTLEGROUND_RB)
-{
-uint32 rbId = BATTLEGROUND_RB;
-std::memcpy(raw + 2, &rbId, sizeof(uint32));
+g_bgRequeueUnlockTime.erase(it);
 }
+}
+else if (packet.GetOpcode() == CMSG_BATTLEFIELD_PORT && packet.size() >= 9)
+{
+uint8_t const* raw = packet.contents();
+uint8 arenaType = *(raw + 0);
+uint8 unk2 = *(raw + 1);
+uint32 bgTypeId = 0;
+uint16 unk = 0;
+std::memcpy(&bgTypeId, raw + 2, sizeof(uint32));
+std::memcpy(&unk, raw + 6, sizeof(uint16));
+uint8 action = *(raw + 8);
+// Leaving queue (action == 0): remove entire group/bots from ALL BG queues and close empty waiting BG
+if (action == 0)
+{
+RemoveGroupFromAllBgQueuesAndCloseEmptyBg(player);
+return false;
+}
+// Accepting queue (action == 1): forward fresh CMSG_BATTLEFIELD_PORT with BATTLEGROUND_RB (32)
+if (action == 1 && player->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_RB) && bgTypeId != BATTLEGROUND_RB)
+{
+WorldPacket rewritten(CMSG_BATTLEFIELD_PORT, 9);
+rewritten << uint8(arenaType);
+rewritten << uint8(unk2);
+rewritten << uint32(BATTLEGROUND_RB);
+rewritten << uint16(unk);
+rewritten << uint8(1);
+session->HandleBattleFieldPortOpcode(rewritten);
+return false;
 }
 }
 return true;
@@ -324,6 +340,7 @@ void OnPlayerAfterUpdate(Player* player, uint32) override
 {
 if (!player)
 return;
+// Remove LFG Random Dungeon Cooldown (71328) immediately on decline
 if (player->HasAura(71328))
 player->RemoveAurasDueToSpell(71328);
 }
