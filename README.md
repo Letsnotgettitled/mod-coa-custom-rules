@@ -24,7 +24,7 @@ Automatically creates and spawns **Grand Battlemaster (`entry 990001`)** next to
 ### 3. Random Dungeon Finder (LFG) & Random Battleground Reveal + Decline Rules
 * **Dungeon Reveal & Zero LFG Penalty:** Replaces the generic Random Dungeon popup with the exact rolled dungeon name and immediately clears the LFG random dungeon cooldown (`71328`) when declining.
 * **Battleground Reveal & Group Queue Cleanup:** Replaces the generic `"Random Battleground"` invite popup with the exact rolled battleground name (**Warsong Gulch**, **Arathi Basin**, **Eye of the Storm**, or **Alterac Valley**).
-* **Zero PvP Deserter + 20-Second Re-Queue Cooldown:** Declining a battleground invite (`Leave Queue`) removes the player and their entire group/bots from all active battleground queues, closes the empty waiting battleground instance so it does not re-pop, and applies a **20-second** cooldown before re-queueing so bots and the server are not overwhelmed.
+* **Zero PvP Deserter + 20-Second Re-Queue Cooldown:** Declining a battleground invite (`Leave Queue`) removes the player and their entire group/bots from all active battleground queues, closes the empty waiting battleground instance so it does not re-pop, and applies a **20-second** cooldown before re-queueing so bots and the server are not overwhelmed. Leaving an active battleground caps the Deserter debuff (26013) to **5 minutes** instead of 15 minutes.
 
 ## Installation (CoA Server Manager)
 1. Open **CoA Server Manager** -> **Modules**.
