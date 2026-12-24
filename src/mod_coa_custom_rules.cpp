@@ -366,7 +366,7 @@ WorldDatabase.DirectExecute("UPDATE battleground_template SET MinLvl = 15, MaxLv
 WorldDatabase.DirectExecute("UPDATE battleground_template SET MinLvl = 30, MaxLvl = 60, Weight = 10 WHERE ID = 7");
 WorldDatabase.DirectExecute("UPDATE battleground_template SET MinLvl = 10, MaxLvl = 60, Weight = 10 WHERE ID = 32");
 // Ensure Grand Battlemaster (990001) template, model, and all 10 capital city spawns exist
-WorldDatabase.DirectExecute("REPLACE INTO creature_template (entry, name, subname, minlevel, maxlevel, faction, npcflag, speed_walk, speed_run, scale, unit_class, unit_flags, type, type_flags, RegenHealth, flags_extra, ScriptName, VerifiedBuild) VALUES (990001, 'Grand Battlemaster', 'Battlegrounds', 60, 60, 35, 1, 1.0, 1.14286, 1.0, 1, 2048, 8, 0, 1, 2, 'npc_grand_battlemaster', 1)");
+WorldDatabase.DirectExecute("REPLACE INTO `creature_template` (`entry`, `name`, `subname`, `minlevel`, `maxlevel`, `faction`, `npcflag`, `ScriptName`) VALUES (990001, 'Grand Battlemaster', 'Battlegrounds', 60, 60, 35, 1, 'npc_grand_battlemaster')");
 WorldDatabase.DirectExecute("REPLACE INTO creature_template_model (CreatureID, Idx, CreatureDisplayID, DisplayScale, Probability, VerifiedBuild) VALUES (990001, 0, 1438, 1.0, 1.0, 12340)");
 WorldDatabase.DirectExecute("REPLACE INTO creature (guid, id, map, spawnMask, phaseMask, position_x, position_y, position_z, orientation, spawntimesecs, curhealth, curmana, Comment) VALUES "
 "(12150020, 990001, 0, 1, 1, -8828.56, 634.566, 94.5674, 3.87315, 300, 33, 0, 'Grand Battlemaster - Stormwind'),"
