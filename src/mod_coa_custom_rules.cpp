@@ -216,7 +216,7 @@ namespace
         {
             if (reload) return;
             WorldDatabase.DirectExecute("DELETE FROM `disables` WHERE `sourceType` = 3 AND `entry` IN (7, 32)");
-            WorldDatabase.DirectExecute("REPLACE INTO `disables` (`sourceType`, `entry`, `flags`, `params_0`, `params_1`, `comment`) VALUES (3, 30, 0, '', '', 'Disable Isle of Conquest')");
+            WorldDatabase.DirectExecute("INSERT IGNORE INTO `disables` (`sourceType`, `entry`, `flags`, `params_0`, `params_1`, `comment`) SELECT 3, `ID`, 0, '', '', CONCAT('Disabled by mod-coa-custom-rules: ', `Comment`) FROM `battleground_template` WHERE `ID` NOT IN (1, 2, 3, 7, 32) AND `Comment` NOT LIKE '%Arena%'");
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 50, `MaxLvl` = 60 WHERE `ID` = 1");
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10, `MaxLvl` = 60 WHERE `ID` = 2");
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 15, `MaxLvl` = 60 WHERE `ID` = 3");
