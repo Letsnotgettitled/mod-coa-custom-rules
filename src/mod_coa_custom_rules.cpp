@@ -170,8 +170,22 @@ namespace
         BattlegroundQueue& bgQueue = sBattlegroundMgr->GetBattlegroundQueue(bgQueueTypeId);
         Group* grp = player->GetGroup();
 
-        if (grp && grp->GetLeaderGUID() == player->GetGUID() && !grp->isBGGroup() && !grp->isBFGroup())
+        if (grp && !grp->isBGGroup() && !grp->isBFGroup())
         {
+            // Clear any stale BG queue slots on party members so no bot blocks the group queue
+            grp->DoForAllMembers([](Player* member)
+            {
+                for (uint8 slot = 0; slot < PLAYER_MAX_BATTLEGROUND_QUEUES; ++slot)
+                {
+                    BattlegroundQueueTypeId oldQ = member->GetBattlegroundQueueTypeId(slot);
+                    if (oldQ != BATTLEGROUND_QUEUE_NONE)
+                    {
+                        sBattlegroundMgr->GetBattlegroundQueue(oldQ).RemovePlayer(member->GetGUID(), true);
+                        member->RemoveBattlegroundQueueId(oldQ);
+                    }
+                }
+            });
+
             GroupJoinBattlegroundResult err = grp->CanJoinBattlegroundQueue(bg, bgQueueTypeId, 0, bg->GetMaxPlayersPerTeam(), false, 0);
             if (err <= 0)
             {
@@ -181,8 +195,12 @@ namespace
                 return false;
             }
 
+            Player* leader = ObjectAccessor::FindConnectedPlayer(grp->GetLeaderGUID());
+            if (!leader)
+                leader = player;
+
             bool isPremade = (grp->GetMembersCount() >= bg->GetMinPlayersPerTeam() && bgTypeId != BATTLEGROUND_RB);
-            GroupQueueInfo* ginfo = bgQueue.AddGroup(player, grp, bgTypeId, bracketEntry, 0, false, isPremade, 0, 0);
+            GroupQueueInfo* ginfo = bgQueue.AddGroup(leader, grp, bgTypeId, bracketEntry, 0, false, isPremade, 0, 0);
             uint32 avgWaitTime = bgQueue.GetAverageQueueWaitTime(ginfo);
 
             grp->DoForAllMembers([bg, err, bgQueueTypeId, avgWaitTime](Player* member)
