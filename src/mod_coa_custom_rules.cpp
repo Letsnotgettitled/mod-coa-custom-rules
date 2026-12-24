@@ -214,14 +214,9 @@ namespace
 
         void OnBeforeConfigLoad(bool reload) override
         {
-            if (reload)
-                return;
-
-            // Enable Eye of the Storm (7) and Random Battleground (32), while keeping Isle of Conquest (30) disabled
+            if (reload) return;
             WorldDatabase.DirectExecute("DELETE FROM `disables` WHERE `sourceType` = 3 AND `entry` IN (7, 32)");
             WorldDatabase.DirectExecute("REPLACE INTO `disables` (`sourceType`, `entry`, `flags`, `params_0`, `params_1`, `comment`) VALUES (3, 30, 0, '', '', 'Disable Isle of Conquest')");
-
-            // Align battleground_template MinLvl & MaxLvl strictly to 1-60 brackets
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 50, `MaxLvl` = 60 WHERE `ID` = 1");
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 10, `MaxLvl` = 60 WHERE `ID` = 2");
             WorldDatabase.DirectExecute("UPDATE `battleground_template` SET `MinLvl` = 15, `MaxLvl` = 60 WHERE `ID` = 3");
@@ -233,20 +228,23 @@ namespace
         {
             bool ok1 = g_hookByLevel.Install(reinterpret_cast<void*>(&GetBattlegroundBracketByLevel), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketByLevel));
             bool ok2 = g_hookById.Install(reinterpret_cast<void*>(&GetBattlegroundBracketById), reinterpret_cast<void*>(&Hook_GetBattlegroundBracketById));
-
             sDisableMgr->LoadDisables();
             sBattlegroundMgr->LoadBattlegroundTemplates();
-
-            auto syncRange = [](BattlegroundTypeId id, uint32 minLvl, uint32 maxLvl)
-            {
-                if (Battleground* bg = sBattlegroundMgr->GetBattlegroundTemplate(id))
-                    bg->SetLevelRange(minLvl, maxLvl);
-            };
+            auto syncRange = [](BattlegroundTypeId id, uint32 minLvl, uint32 maxLvl) { if (Battleground* bg = sBattlegroundMgr->GetBattlegroundTemplate(id)) bg->SetLevelRange(minLvl, maxLvl); };
             syncRange(BATTLEGROUND_AV, 50, 60);
             syncRange(BATTLEGROUND_WS, 10, 60);
             syncRange(BATTLEGROUND_AB, 15, 60);
             syncRange(BATTLEGROUND_EY, 30, 60);
             syncRange(BATTLEGROUND_RB, 10, 60);
+            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, 1-60 only, EoTS/RB enabled, IoC disabled)", ok1, ok2);
+        }
+
+        void OnShutdown() override
+        {
+            g_hookById.Remove();
+            g_hookByLevel.Remove();
+        }
+    };
 
     class CoaCustomRulesServerScript : public ServerScript
     {
