@@ -248,107 +248,142 @@ namespace
             syncRange(BATTLEGROUND_EY, 30, 60);
             syncRange(BATTLEGROUND_RB, 10, 60);
 
-            LOG_INFO("server.loading", "mod-coa-custom-rules: Active (brackets={}/{}, 1-60 only, EoTS/RB enabled, IoC disabled)", ok1, ok2);
-        }
-
-        void OnShutdown() override
-        {
-            g_hookById.Remove();
-            g_hookByLevel.Remove();
-        }
-    };
-
     class CoaCustomRulesServerScript : public ServerScript
     {
     public:
-copy.size())
-{
-copy >> mapId;
-if (bgTypeId == BATTLEGROUND_RB)
-{
-if (BattlegroundTemplate const* tmpl = sBattlegroundMgr->GetBattlegroundTemplateByMapId(mapId))
-{
-uint32 realBgTypeId = uint32(tmpl->Id);
-if (realBgTypeId != 0 && realBgTypeId != BATTLEGROUND_RB)
-{
-auto* mutableData = const_cast<uint8_t*>(packet.contents());
-std::memcpy(mutableData + bgTypeOffset, &realBgTypeId, sizeof(uint32));
+        CoaCustomRulesServerScript() : ServerScript("CoaCustomRulesServerScript", { SERVERHOOK_CAN_PACKET_SEND, SERVERHOOK_CAN_PACKET_RECEIVE }) { }
+
+        bool CanPacketSend(WorldSession* session, WorldPacket const& packet) override
+        {
+            if (packet.GetOpcode() == SMSG_LFG_PROPOSAL_UPDATE && packet.size() >= 9)
+            {
+                uint8_t const* raw = packet.contents();
+                uint32 proposalId = 0;
+                std::memcpy(&proposalId, raw + 5, sizeof(uint32));
+
+                auto it = sLFGMgr->ProposalsStore.find(proposalId);
+                if (it != sLFGMgr->ProposalsStore.end() && it->second.dungeonId != 0)
+                {
+                    uint32 realEntry = sLFGMgr->GetLFGDungeonEntry(it->second.dungeonId);
+                    if (realEntry != 0)
+                    {
+                        auto* mutableData = const_cast<uint8_t*>(raw);
+                        std::memcpy(mutableData, &realEntry, sizeof(uint32));
+                    }
+                }
+            }
+            else if (packet.GetOpcode() == SMSG_BATTLEFIELD_STATUS && packet.size() >= 27)
+            {
+                WorldPacket copy(packet);
+                copy.rpos(0);
+                uint32 queueSlot = 0;
+                uint8 arenaType = 0;
+                uint8 isArena = 0;
+                uint32 bgTypeId = 0;
+                uint16 unk = 0;
+                uint8 minLvl = 0;
+                uint8 maxLvl = 0;
+                uint32 clientInstId = 0;
+                uint8 isRated = 0;
+                uint32 statusId = 0;
+                uint32 mapId = 0;
+
+                copy >> queueSlot >> arenaType >> isArena;
+                size_t bgTypeOffset = copy.rpos();
+                copy >> bgTypeId >> unk >> minLvl >> maxLvl >> clientInstId >> isRated >> statusId;
+                if (statusId == STATUS_WAIT_JOIN && copy.rpos() + 4 <= copy.size())
+                {
+                    copy >> mapId;
+                    if (bgTypeId == BATTLEGROUND_RB)
+                    {
+                        if (BattlegroundTemplate const* tmpl = sBattlegroundMgr->GetBattlegroundTemplateByMapId(mapId))
+                        {
+                            uint32 realBgTypeId = uint32(tmpl->Id);
+                            if (realBgTypeId != 0 && realBgTypeId != BATTLEGROUND_RB)
+                            {
+                                auto* mutableData = const_cast<uint8_t*>(packet.contents());
+                                std::memcpy(mutableData + bgTypeOffset, &realBgTypeId, sizeof(uint32));
+                            }
+                        }
+                    }
+                }
+            }
+            return true;
+        }
+
+        bool CanPacketReceive(WorldSession* session, WorldPacket const& packet) override
+        {
+            if (!session || !session->GetPlayer())
+                return true;
+
+            Player* player = session->GetPlayer();
+
+            if (packet.GetOpcode() == CMSG_BATTLEMASTER_JOIN)
+            {
+                auto it = g_bgRequeueUnlockTime.find(player->GetGUID().GetCounter());
+                if (it != g_bgRequeueUnlockTime.end())
+                {
+                    time_t now = GameTime::GetGameTime().count();
+                    if (now < it->second)
+                    {
+                        ChatHandler(session).PSendSysMessage("Please wait {} seconds before re-queueing for a battleground.", uint32(it->second - now));
+                        return false;
+                    }
+                    g_bgRequeueUnlockTime.erase(it);
+                }
+            }
+            else if (packet.GetOpcode() == CMSG_BATTLEFIELD_PORT && packet.size() >= 9)
+            {
+                uint8_t const* raw = packet.contents();
+                uint8 arenaType = *(raw + 0);
+                uint8 unk2 = *(raw + 1);
+                uint32 bgTypeId = 0;
+                uint16 unk = 0;
+                std::memcpy(&bgTypeId, raw + 2, sizeof(uint32));
+                std::memcpy(&unk, raw + 6, sizeof(uint16));
+                uint8 action = *(raw + 8);
+
+                if (action == 0)
+                {
+                    RemoveGroupFromAllBgQueuesAndCloseEmptyBg(player);
+                    return false;
+                }
+
+                if (action == 1 && player->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_RB) && bgTypeId != BATTLEGROUND_RB)
+                {
+                    WorldPacket rewritten(CMSG_BATTLEFIELD_PORT, 9);
+                    rewritten << uint8(arenaType);
+                    rewritten << uint8(unk2);
+                    rewritten << uint32(BATTLEGROUND_RB);
+                    rewritten << uint16(unk);
+                    rewritten << uint8(1);
+                    session->HandleBattleFieldPortOpcode(rewritten);
+                    return false;
+                }
+            }
+            return true;
+        }
+    };
+
+    class CoaCustomRulesPlayerScript : public PlayerScript
+    {
+    public:
+        CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript", { PLAYERHOOK_ON_AFTER_UPDATE }) { }
+
+        void OnPlayerAfterUpdate(Player* player, uint32) override
+        {
+            if (!player)
+                return;
+
+            if (player->HasAura(71328))
+                player->RemoveAurasDueToSpell(71328);
+        }
+    };
 }
-}
-}
-}
-}
-return true;
-}
-bool CanPacketReceive(WorldSession* session, WorldPacket const& packet) override
-{
-if (!session || !session->GetPlayer())
-return true;
-Player* player = session->GetPlayer();
-// Enforce 20-second cooldown after declining a BG queue pop so bots/server aren't spammed
-if (packet.GetOpcode() == CMSG_BATTLEMASTER_JOIN)
-{
-auto it = g_bgRequeueUnlockTime.find(player->GetGUID().GetCounter());
-if (it != g_bgRequeueUnlockTime.end())
-{
-time_t now = GameTime::GetGameTime().count();
-if (now < it->second)
-{
-ChatHandler(session).PSendSysMessage("Please wait {} seconds before re-queueing for a battleground.", uint32(it->second - now));
-return false;
-}
-g_bgRequeueUnlockTime.erase(it);
-}
-}
-else if (packet.GetOpcode() == CMSG_BATTLEFIELD_PORT && packet.size() >= 9)
-{
-uint8_t const* raw = packet.contents();
-uint8 arenaType = *(raw + 0);
-uint8 unk2 = *(raw + 1);
-uint32 bgTypeId = 0;
-uint16 unk = 0;
-std::memcpy(&bgTypeId, raw + 2, sizeof(uint32));
-std::memcpy(&unk, raw + 6, sizeof(uint16));
-uint8 action = *(raw + 8);
-// Leaving queue (action == 0): remove entire group/bots from ALL BG queues and close empty waiting BG
-if (action == 0)
-{
-RemoveGroupFromAllBgQueuesAndCloseEmptyBg(player);
-return false;
-}
-// Accepting queue (action == 1): forward fresh CMSG_BATTLEFIELD_PORT with BATTLEGROUND_RB (32)
-if (action == 1 && player->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_RB) && bgTypeId != BATTLEGROUND_RB)
-{
-WorldPacket rewritten(CMSG_BATTLEFIELD_PORT, 9);
-rewritten << uint8(arenaType);
-rewritten << uint8(unk2);
-rewritten << uint32(BATTLEGROUND_RB);
-rewritten << uint16(unk);
-rewritten << uint8(1);
-session->HandleBattleFieldPortOpcode(rewritten);
-return false;
-}
-}
-return true;
-}
-};
-class CoaCustomRulesPlayerScript : public PlayerScript
-{
-public:
-CoaCustomRulesPlayerScript() : PlayerScript("CoaCustomRulesPlayerScript", { PLAYERHOOK_ON_AFTER_UPDATE }) { }
-void OnPlayerAfterUpdate(Player* player, uint32) override
-{
-if (!player)
-return;
-// Remove LFG Random Dungeon Cooldown (71328) immediately on decline
-if (player->HasAura(71328))
-player->RemoveAurasDueToSpell(71328);
-}
-};
-}
+
 void Addmod_coa_custom_rulesScripts()
 {
-new CoaCustomRulesWorldScript();
-new CoaCustomRulesServerScript();
-new CoaCustomRulesPlayerScript();
+    new CoaCustomRulesWorldScript();
+    new CoaCustomRulesServerScript();
+    new CoaCustomRulesPlayerScript();
 }
